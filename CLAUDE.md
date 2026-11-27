@@ -215,10 +215,13 @@ right", and saving the profile confirms them (the key is dropped).
   Approved, whatever the welcome tick box; a mail problem never blocks the save.
   Preview: `npx tsx scripts/preview-emails.ts` (`email/previews/showcase.html`).
 - **Quick edit** (27 November 2026): a pencil beside each name in the CRM list
-  turns that row's Instagram, TikTok and YouTube handles and follower counts into
-  boxes (Enter saves, Escape cancels), checked like the profile (at least one
-  account, a count for each). Saves through `/admin/creators/quick-edit/` and
-  `admin_update_socials()` (admins only); the hourly Mailchimp sync picks it up.
+  turns that row's status, Instagram, TikTok and YouTube handles and follower
+  counts, and gifting into boxes (Enter saves, Escape cancels), checked like the
+  profile (at least one account, a count for each). Gifting is the creator's
+  consent: the team turns it on only when the creator has asked. Moving someone
+  into Approved sends the showcase email if they qualify; the welcome email stays
+  on the creator page. Saves through `/admin/creators/quick-edit/` and
+  `admin_quick_update()` (admins only); the hourly Mailchimp sync picks it up.
 - CRM emails share one layout and sender (`src/system/crm/emails.ts`) in the
   agency's `emailTheme`, and every send to a creator goes through `mayEmail`.
 - Dropdowns draw their own chevron with side padding (`.form-select`), because

@@ -391,6 +391,21 @@ const selects: { name: string; label: string; all: string; options: { value: str
     font: inherit;
     font-size: 0.875rem;
   }
+  .crm-grid :global(.crm-qe-select) {
+    width: 8.5rem;
+    padding-right: 1.9rem;
+    appearance: none;
+    cursor: pointer;
+  }
+  .crm-grid :global(.crm-qe-arrow) {
+    display: block;
+  }
+  .crm-grid :global(.crm-qe-arrow::after) {
+    right: 0.75rem;
+  }
+  .crm-grid :global(.crm-qe-yesno) {
+    width: 4.75rem;
+  }
   .crm-grid :global(.crm-qe-count) {
     width: 5.5rem;
     text-align: right;
@@ -477,6 +492,7 @@ const selects: { name: string; label: string; all: string; options: { value: str
 <script>
   import { parseCreatorQuery, queryCreators, type CreatorQuery, type CreatorRow } from '../../crm/query';
   import { esc, rowHtml } from '../../crm/table';
+  import { APPLICATION_STATUSES } from '../../crm/options';
   import type { CrmConfig } from '../../crm/types';
   import { socialHandle } from '../../crm/validation';
 
@@ -599,6 +615,18 @@ const selects: { name: string; label: string; all: string; options: { value: str
           <span class="crm-qe-field"><input class="crm-qe-input crm-qe-count" name="${key}_followers" value="${count ?? ''}" aria-label="${label} followers" placeholder="Followers" inputmode="numeric"><span class="crm-qe-error" data-error-for="${key}_followers"></span></span>
         </div>`;
       }
+      const options = (list: readonly { value: string; label: string }[], current: string) =>
+        list.map((o) => `<option value="${esc(o.value)}"${o.value === current ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
+      const status = tr.querySelector<HTMLElement>('[data-edit="status"]');
+      if (status) {
+        status.innerHTML = `<span class="crm-qe-field"><span class="form-select crm-qe-arrow"><select class="crm-qe-input crm-qe-select" name="application_status" aria-label="Status">${options(APPLICATION_STATUSES, row.application_status)}</select></span><span class="crm-qe-error" data-error-for="application_status"></span></span>`;
+      }
+      const gifting = tr.querySelector<HTMLElement>('[data-edit="gifting"]');
+      if (gifting) {
+        // The creator's consent to share their details with brands: turn it on
+        // only when they've asked.
+        gifting.innerHTML = `<span class="crm-qe-field"><span class="form-select crm-qe-arrow"><select class="crm-qe-input crm-qe-select crm-qe-yesno" name="join_gifting_network" aria-label="In the gifting network" title="Only turn on if the creator has asked to join gifting">${options([{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }], row.join_gifting_network ? 'yes' : 'no')}</select></span><span class="crm-qe-error" data-error-for="join_gifting_network"></span></span>`;
+      }
       tr.querySelector('[data-quick-edit]')?.remove();
       tr.querySelector('.crm-name-cell')?.insertAdjacentHTML(
         'afterend',
@@ -611,7 +639,7 @@ const selects: { name: string; label: string; all: string; options: { value: str
       const message = tr.querySelector<HTMLElement>('[data-qe-message]');
       if (!button || button.disabled) return;
       const values: Record<string, string> = {};
-      tr.querySelectorAll<HTMLInputElement>('.crm-qe-input').forEach((input) => {
+      tr.querySelectorAll<HTMLInputElement | HTMLSelectElement>('.crm-qe-input').forEach((input) => {
         // An untouched handle keeps its saved link, so it is never rewritten.
         const saved = input.dataset.saved;
         values[input.name] = saved && input.value.trim() === socialHandle(saved) ? saved : input.value;
@@ -631,6 +659,11 @@ const selects: { name: string; label: string; all: string; options: { value: str
         if (data?.ok && data.row) {
           const i = rows.findIndex((r) => r.id === data.row!.id);
           if (i >= 0) rows[i] = data.row;
+          // A status change moves the counts on the chips above.
+          chips.forEach((chip) => {
+            const n = chip.querySelector('.muted');
+            if (n && chip.dataset.status) n.textContent = String(rows.filter((r) => r.application_status === chip.dataset.status).length);
+          });
           closeEdit(tr);
           return;
         }
@@ -654,7 +687,7 @@ const selects: { name: string; label: string; all: string; options: { value: str
       const tr = (e.target as HTMLElement).closest<HTMLElement>('tr[data-editing]');
       if (!tr) return;
       if (e.key === 'Escape') closeEdit(tr);
-      if (e.key === 'Enter' && (e.target as HTMLElement).matches('input')) {
+      if (e.key === 'Enter' && (e.target as HTMLElement).matches('input, select')) {
         e.preventDefault();
         saveEdit(tr);
       }

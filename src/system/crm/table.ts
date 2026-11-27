@@ -25,7 +25,7 @@ const social = (url: string | null, count: number | null) =>
 
 // The pencil that opens the row's quick edit (handles and follower counts).
 const quickEditButton = (name: string) =>
-  `<button type="button" class="crm-qe-open" data-quick-edit aria-label="Quick edit ${esc(name)}" title="Quick edit handles and followers"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.2 2.3a1.5 1.5 0 0 1 2.1 2.1L5.5 12.2l-3 .8.8-3 7.9-7.7Z"/></svg></button>`;
+  `<button type="button" class="crm-qe-open" data-quick-edit aria-label="Quick edit ${esc(name)}" title="Quick edit status, handles, followers and gifting"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.2 2.3a1.5 1.5 0 0 1 2.1 2.1L5.5 12.2l-3 .8.8-3 7.9-7.7Z"/></svg></button>`;
 
 export const statusChip = (status: string) =>
   `<span class="crm-chip" data-status="${esc(status)}">${esc(labelFor(APPLICATION_STATUSES, status))}</span>`;
@@ -77,7 +77,7 @@ export function rowHtml(c: CreatorRow, config: CrmConfig): string {
   const place = [c.town, c.postcode].filter(Boolean).join(', ');
   return `<tr data-href="${href}" data-id="${esc(c.id)}">
     <td class="crm-sticky"><div class="crm-name-cell"><a href="${href}" class="crm-name" title="${esc(name.replace(/<[^>]+>/g, ''))}">${c.first_name || c.last_name ? esc(name) : name}</a>${quickEditButton(name.replace(/<[^>]+>/g, ''))}</div></td>
-    <td>${statusChip(c.application_status)}</td>
+    <td data-edit="status">${statusChip(c.application_status)}</td>
     <td class="crm-muted crm-nowrap">${esc(fmtDate(c.created_at))}</td>
     <td class="crm-muted crm-truncate" title="${esc(c.email)}">${esc(c.email)}</td>
     <td class="crm-truncate crm-place" title="${esc(place)}">${place ? esc(place) : blank}${c.country && c.country !== config.countries[0]?.value ? ` <span class="crm-muted">${esc(c.country)}</span>` : ''}</td>
@@ -92,7 +92,7 @@ export function rowHtml(c: CreatorRow, config: CrmConfig): string {
     <td class="crm-nowrap" data-social="tiktok">${social(c.tiktok_url, c.tiktok_followers)}</td>
     <td class="crm-nowrap" data-social="youtube">${social(c.youtube_url, c.youtube_followers)}</td>
     <td class="crm-num">${c.rate_per_post === null ? blank : esc(fmtMoney(c.rate_per_post, config.currency))}</td>
-    <td>${c.join_gifting_network ? 'Yes' : '<span class="crm-muted">No</span>'}</td>
+    <td data-edit="gifting">${c.join_gifting_network ? 'Yes' : '<span class="crm-muted">No</span>'}</td>
     <td>${c.has_login ? 'Yes' : `<span class="crm-muted">${c.source === 'import' ? 'Not yet' : 'No'}</span>`}</td>
   </tr>`;
 }

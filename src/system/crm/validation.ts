@@ -8,7 +8,7 @@
  */
 import { z } from 'astro/zod';
 import type { CrmConfig, DetailItem, Details, DetailValue, FieldDef, ProfileStep, RepeatDef } from './types';
-import { GENDERS } from './options';
+import { APPLICATION_STATUSES, GENDERS } from './options';
 
 export const DETAIL_PREFIX = 'd.';
 export const detailName = (key: string) => `${DETAIL_PREFIX}${key}`;
@@ -605,9 +605,10 @@ export function profileGaps(config: CrmConfig, values: Record<string, unknown>):
 
 /**
  * The CRM list's quick edit: a creator's handles and follower counts, with
- * the same rules as their profile (at least one account, a count for each).
+ * the same rules as their profile (at least one account, a count for each),
+ * their status and whether they're in the gifting network.
  */
-export const quickSocialsSchema = z
+export const quickEditSchema = z
   .object({
     instagram_url: socialUrl('instagram', 'Instagram'),
     instagram_followers: optionalCount,
@@ -615,5 +616,7 @@ export const quickSocialsSchema = z
     tiktok_followers: optionalCount,
     youtube_url: socialUrl('youtube', 'YouTube'),
     youtube_followers: optionalCount,
+    join_gifting_network: str.transform((v, ctx) => (v === 'yes' ? true : v === 'no' ? false : custom(ctx, 'Choose yes or no'))),
+    application_status: oneOf(APPLICATION_STATUSES.map((s) => s.value), 'Choose a status', true),
   })
   .superRefine(checkSocials);
