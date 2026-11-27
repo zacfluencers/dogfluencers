@@ -602,3 +602,18 @@ export function profileGaps(config: CrmConfig, values: Record<string, unknown>):
   const result = built.profile.safeParse(input);
   return result.success ? {} : fieldErrorsFrom(result.error);
 }
+
+/**
+ * The CRM list's quick edit: a creator's handles and follower counts, with
+ * the same rules as their profile (at least one account, a count for each).
+ */
+export const quickSocialsSchema = z
+  .object({
+    instagram_url: socialUrl('instagram', 'Instagram'),
+    instagram_followers: optionalCount,
+    tiktok_url: socialUrl('tiktok', 'TikTok'),
+    tiktok_followers: optionalCount,
+    youtube_url: socialUrl('youtube', 'YouTube'),
+    youtube_followers: optionalCount,
+  })
+  .superRefine(checkSocials);

@@ -318,6 +318,149 @@ const selects: { name: string; label: string; all: string; options: { value: str
   .crm-grid :global(.crm-nowrap) {
     white-space: nowrap;
   }
+  /* Quick edit: a quiet pencil beside the name, brighter on the row's hover. */
+  .crm-grid :global(.crm-name-cell) {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .crm-grid :global(.crm-qe-open) {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--ink-muted);
+    opacity: 0.55;
+    cursor: pointer;
+    transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease;
+  }
+  .crm-grid :global(.crm-qe-open svg) {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+  .crm-grid :global(tr:hover .crm-qe-open) {
+    opacity: 1;
+  }
+  .crm-grid :global(.crm-qe-open:hover),
+  .crm-grid :global(.crm-qe-open:focus-visible) {
+    opacity: 1;
+    background: var(--cream, var(--hairline));
+    color: var(--ink);
+    outline: none;
+  }
+  .crm-grid :global(tr[data-editing]) {
+    cursor: default;
+  }
+  .crm-grid :global(tr[data-editing] td) {
+    vertical-align: top;
+    background: var(--cream-soft, var(--ground));
+  }
+  /* The boxes widen the table past the screen: keep the name, with Save and
+     Cancel, pinned in view at every width while a row is being edited. */
+  .crm-grid :global(tr[data-editing] .crm-sticky) {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    box-shadow: 1px 0 0 var(--hairline);
+  }
+  .crm-grid:has(tr[data-editing]) th.crm-sticky {
+    left: 0;
+    z-index: 3;
+  }
+  .crm-grid :global(.crm-qe-pair) {
+    display: flex;
+    gap: 0.4rem;
+  }
+  .crm-grid :global(.crm-qe-field) {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .crm-grid :global(.crm-qe-input) {
+    width: 8rem;
+    height: 2.25rem;
+    padding: 0 0.6rem;
+    border: 1px solid var(--hairline-strong);
+    border-radius: 0.5rem;
+    background: #fff;
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.875rem;
+  }
+  .crm-grid :global(.crm-qe-count) {
+    width: 5.5rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .crm-grid :global(.crm-qe-input:focus) {
+    border-color: var(--ink);
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .crm-grid :global(.crm-qe-input[aria-invalid]) {
+    border-color: var(--accent);
+  }
+  .crm-grid :global(.crm-qe-error),
+  .crm-grid :global(.crm-qe-message) {
+    max-width: 8rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: normal;
+    color: var(--accent);
+  }
+  .crm-grid :global(.crm-qe-error:empty),
+  .crm-grid :global(.crm-qe-message:empty) {
+    display: none;
+  }
+  .crm-grid :global(.crm-qe-message) {
+    margin: 0.4rem 0 0;
+    max-width: 11rem;
+  }
+  .crm-grid :global(.crm-qe-actions) {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-top: 0.5rem;
+  }
+  .crm-grid :global(.crm-qe-save) {
+    height: 2rem;
+    padding: 0 0.9rem;
+    border: 0;
+    border-radius: 999px;
+    background: var(--ink);
+    color: var(--ground);
+    font: inherit;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .crm-grid :global(.crm-qe-save:hover) {
+    background: var(--accent);
+  }
+  .crm-grid :global(.crm-qe-save:disabled) {
+    opacity: 0.55;
+    cursor: progress;
+  }
+  .crm-grid :global(.crm-qe-cancel) {
+    height: 2rem;
+    padding: 0 0.6rem;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .crm-grid :global(.crm-qe-cancel:hover) {
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
   .crm-empty {
     display: flex;
     flex-direction: column;
@@ -333,8 +476,15 @@ const selects: { name: string; label: string; all: string; options: { value: str
 
 <script>
   import { parseCreatorQuery, queryCreators, type CreatorQuery, type CreatorRow } from '../../crm/query';
-  import { rowHtml } from '../../crm/table';
+  import { esc, rowHtml } from '../../crm/table';
   import type { CrmConfig } from '../../crm/types';
+  import { socialHandle } from '../../crm/validation';
+
+  const PLATFORMS = [
+    { key: 'instagram', label: 'Instagram' },
+    { key: 'tiktok', label: 'TikTok' },
+    { key: 'youtube', label: 'YouTube' },
+  ] as const;
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-crm-table]')) {
     const config = JSON.parse(root.dataset.config ?? '{}') as CrmConfig;
@@ -383,6 +533,9 @@ const selects: { name: string; label: string; all: string; options: { value: str
       new FormData(form).forEach((v, k) => {
         if (k !== 'status' && typeof v === 'string' && v) next[k] = v;
       });
+      // Leaving the search box fires "change" with nothing new: redrawing then
+      // would swap the rows under a click (or wipe a quick edit in progress).
+      if (JSON.stringify(next) === JSON.stringify(query)) return;
       query = next;
       render();
     };
@@ -415,12 +568,109 @@ const selects: { name: string; label: string; all: string; options: { value: str
       }),
     );
 
-    // The whole row opens the creator; links inside it still work as links.
+    // Quick edit: the pencil turns a row's handles and follower counts into
+    // boxes. Enter saves, Escape cancels; one row at a time.
+    const rowFor = (id: string) => rows.find((r) => r.id === id);
+    const swap = (tr: HTMLElement, row: CreatorRow) => {
+      const t = document.createElement('tbody');
+      t.innerHTML = rowHtml(row, config);
+      const fresh = t.firstElementChild as HTMLElement;
+      tr.replaceWith(fresh);
+      return fresh;
+    };
+    const closeEdit = (tr: HTMLElement) => {
+      const row = rowFor(tr.dataset.id ?? '');
+      const fresh = row ? swap(tr, row) : tr;
+      fresh.querySelector<HTMLElement>('[data-quick-edit]')?.focus();
+    };
+    const openEdit = (tr: HTMLElement) => {
+      const open = tbody?.querySelector<HTMLElement>('tr[data-editing]');
+      if (open && open !== tr) closeEdit(open);
+      const row = rowFor(tr.dataset.id ?? '');
+      if (!row) return;
+      tr.dataset.editing = '';
+      for (const { key, label } of PLATFORMS) {
+        const cell = tr.querySelector<HTMLElement>(`[data-social="${key}"]`);
+        if (!cell) continue;
+        const url = row[`${key}_url`];
+        const count = row[`${key}_followers`];
+        cell.innerHTML = `<div class="crm-qe-pair">
+          <span class="crm-qe-field"><input class="crm-qe-input" name="${key}_url" value="${esc(url ? socialHandle(url) : '')}" data-saved="${esc(url ?? '')}" aria-label="${label} handle" placeholder="@handle" autocapitalize="none" autocorrect="off" spellcheck="false"><span class="crm-qe-error" data-error-for="${key}_url"></span></span>
+          <span class="crm-qe-field"><input class="crm-qe-input crm-qe-count" name="${key}_followers" value="${count ?? ''}" aria-label="${label} followers" placeholder="Followers" inputmode="numeric"><span class="crm-qe-error" data-error-for="${key}_followers"></span></span>
+        </div>`;
+      }
+      tr.querySelector('[data-quick-edit]')?.remove();
+      tr.querySelector('.crm-name-cell')?.insertAdjacentHTML(
+        'afterend',
+        `<div class="crm-qe-actions"><button type="button" class="crm-qe-save" data-qe-save>Save</button><button type="button" class="crm-qe-cancel" data-qe-cancel>Cancel</button></div><p class="crm-qe-message" aria-live="polite" data-qe-message></p>`,
+      );
+      tr.querySelector<HTMLInputElement>('.crm-qe-input')?.focus();
+    };
+    const saveEdit = async (tr: HTMLElement) => {
+      const button = tr.querySelector<HTMLButtonElement>('[data-qe-save]');
+      const message = tr.querySelector<HTMLElement>('[data-qe-message]');
+      if (!button || button.disabled) return;
+      const values: Record<string, string> = {};
+      tr.querySelectorAll<HTMLInputElement>('.crm-qe-input').forEach((input) => {
+        // An untouched handle keeps its saved link, so it is never rewritten.
+        const saved = input.dataset.saved;
+        values[input.name] = saved && input.value.trim() === socialHandle(saved) ? saved : input.value;
+      });
+      tr.querySelectorAll<HTMLElement>('.crm-qe-error').forEach((el) => (el.textContent = ''));
+      tr.querySelectorAll('.crm-qe-input').forEach((el) => el.removeAttribute('aria-invalid'));
+      button.disabled = true;
+      button.textContent = 'Saving…';
+      if (message) message.textContent = '';
+      try {
+        const res = await fetch('/admin/creators/quick-edit/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: tr.dataset.id, values }),
+        });
+        const data = (await res.json().catch(() => null)) as { ok: boolean; message?: string; fieldErrors?: Record<string, string>; row?: CreatorRow } | null;
+        if (data?.ok && data.row) {
+          const i = rows.findIndex((r) => r.id === data.row!.id);
+          if (i >= 0) rows[i] = data.row;
+          closeEdit(tr);
+          return;
+        }
+        for (const [name, text] of Object.entries(data?.fieldErrors ?? {})) {
+          const slot = tr.querySelector<HTMLElement>(`[data-error-for="${name}"]`);
+          if (slot) slot.textContent = text;
+          tr.querySelector(`.crm-qe-input[name="${name}"]`)?.setAttribute('aria-invalid', 'true');
+        }
+        if (message) message.textContent = data?.message ?? 'Your login may have ended. Refresh the page and log in again.';
+        tr.querySelector<HTMLInputElement>('.crm-qe-input[aria-invalid]')?.focus();
+      } catch {
+        if (message) message.textContent = 'Something went wrong. Check your connection and try again.';
+      } finally {
+        if (button.isConnected) {
+          button.disabled = false;
+          button.textContent = 'Save';
+        }
+      }
+    };
+    tbody?.addEventListener('keydown', (e) => {
+      const tr = (e.target as HTMLElement).closest<HTMLElement>('tr[data-editing]');
+      if (!tr) return;
+      if (e.key === 'Escape') closeEdit(tr);
+      if (e.key === 'Enter' && (e.target as HTMLElement).matches('input')) {
+        e.preventDefault();
+        saveEdit(tr);
+      }
+    });
+
+    // The whole row opens the creator; links inside it still work as links,
+    // and a row being quick edited stays put.
     tbody?.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
-      if (target.closest('a')) return;
-      const row = target.closest<HTMLElement>('tr[data-href]');
-      if (row?.dataset.href) location.href = row.dataset.href;
+      const tr = target.closest<HTMLElement>('tr[data-href]');
+      if (!tr) return;
+      if (target.closest('[data-quick-edit]')) return openEdit(tr);
+      if (target.closest('[data-qe-save]')) return void saveEdit(tr);
+      if (target.closest('[data-qe-cancel]')) return closeEdit(tr);
+      if (target.closest('a') || tr.hasAttribute('data-editing')) return;
+      if (tr.dataset.href) location.href = tr.dataset.href;
     });
   }
 </script>
