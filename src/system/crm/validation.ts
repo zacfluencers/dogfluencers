@@ -330,13 +330,19 @@ interface SocialValues {
   youtube_followers?: number | null;
 }
 
+/** In `SchemaOptions.optional`: the creator had no accounts at all, so none is needed. */
+const NO_ACCOUNTS = '_no_accounts';
+
+/** In `SchemaOptions.optional`: this field may stay blank on every item of a repeated step. */
+export const anyItemName = (group: string, key: string) => `${DETAIL_PREFIX}${group}.*.${key}`;
+
 /** Needs at least one account, and a follower count for each account given. */
-function checkSocials(v: SocialValues, ctx: z.RefinementCtx) {
-  if (!v.instagram_url && !v.tiktok_url && !v.youtube_url) {
+function checkSocials(v: SocialValues, ctx: z.RefinementCtx, optional: ReadonlySet<string> = new Set()) {
+  if (!v.instagram_url && !v.tiktok_url && !v.youtube_url && !optional.has(NO_ACCOUNTS)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['instagram_url'], message: 'Add at least one Instagram, TikTok or YouTube account' });
   }
   for (const p of ['instagram', 'tiktok', 'youtube'] as const) {
-    if (v[`${p}_url`] && (v[`${p}_followers`] === null || v[`${p}_followers`] === undefined)) {
+    if (v[`${p}_url`] && (v[`${p}_followers`] === null || v[`${p}_followers`] === undefined) && !optional.has(`${p}_followers`)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: [`${p}_followers`], message: 'Add your follower count' });
     }
   }
@@ -368,10 +374,31 @@ export const passwordSchema = str
   .refine((v) => v.length <= 72, { message: 'Keep it under 72 characters' })
   .refine((v) => /[A-Za-z]/.test(v) && /\d/.test(v), { message: 'Include at least one letter and one number' });
 
-export function buildSchemas(config: CrmConfig) {
+export interface SchemaOptions {
+  /**
+   * Answers that may stay blank, from `blankAnswers()`: for the team's edit,
+   * which shouldn't have to invent what a creator never gave us (an imported
+   * profile without a dog's size, say). Anything filled in is still checked.
+   */
+  optional?: ReadonlySet<string>;
+}
+
+export function buildSchemas(config: CrmConfig, { optional = new Set<string>() }: SchemaOptions = {}) {
+  const may = (name: string) => optional.has(name);
+  const required = (name: string, message: string, max: number) => (may(name) ? optionalText(max) : requiredText(message, max));
+  // An agency question already blank may stay so: a copy of the config with it not required.
+  if (optional.size) {
+    config = {
+      ...config,
+      steps: config.steps.map((s) => ({
+        ...s,
+        fields: s.fields.map((f) => (optional.has(s.repeat ? anyItemName(s.repeat.key, f.key) : detailName(f.key)) ? { ...f, required: false } : f)),
+      })),
+    };
+  }
   const nameShape: Shape = {
-    first_name: requiredText('Enter your first name', 80),
-    last_name: requiredText('Enter your last name', 80),
+    first_name: required('first_name', 'Enter your first name', 80),
+    last_name: required('last_name', 'Enter your last name', 80),
   };
 
   const email = emailSchema;
@@ -379,18 +406,18 @@ export function buildSchemas(config: CrmConfig) {
 
   const aboutShape: Shape = {
     phone: str.transform((v, ctx) => {
-      if (v.trim() === '') return custom(ctx, 'Enter your phone number');
+      if (v.trim() === '') return may('phone') ? null : custom(ctx, 'Enter your phone number');
       return normalisePhone(v) ?? custom(ctx, 'Enter a UK mobile like 07700 900123, or an international number starting +');
     }),
-    address_line_1: requiredText('Enter the first line of your address', 200),
+    address_line_1: required('address_line_1', 'Enter the first line of your address', 200),
     address_line_2: optionalText(200),
-    town: requiredText('Enter your town or city', 80),
+    town: required('town', 'Enter your town or city', 80),
     county: optionalText(80),
-    postcode: requiredText('Enter your postcode', 12),
-    country: oneOf(config.countries.map((c) => c.value), 'Choose a country', true),
-    gender: oneOf(GENDERS.map((g) => g.value), 'Choose an option', true),
+    postcode: required('postcode', 'Enter your postcode', 12),
+    country: oneOf(config.countries.map((c) => c.value), 'Choose a country', !may('country')),
+    gender: oneOf(GENDERS.map((g) => g.value), 'Choose an option', !may('gender')),
     date_of_birth: str.transform((v, ctx) => {
-      if (v.trim() === '') return custom(ctx, 'Enter your date of birth');
+      if (v.trim() === '') return may('date_of_birth') ? null : custom(ctx, 'Enter your date of birth');
       const date = normaliseDate(v);
       if (!date) return custom(ctx, 'Enter a valid date');
       const age = ageOn(date);
@@ -461,7 +488,7 @@ export function buildSchemas(config: CrmConfig) {
 
   const allAgency = Object.assign({}, ...config.steps.map(agencyShape)) as Shape;
   const both: Refine = (v: SocialValues & AddressValues, ctx) => {
-    checkSocials(v, ctx);
+    checkSocials(v, ctx, optional);
     checkPostcode(v, ctx);
   };
 
@@ -620,3 +647,27 @@ export const quickEditSchema = z
     application_status: oneOf(APPLICATION_STATUSES.map((s) => s.value), 'Choose a status', true),
   })
   .superRefine(checkSocials);
+
+/**
+ * Every answer a stored creator left blank, for `SchemaOptions.optional`: core
+ * fields by name, agency fields by `d.` name, a repeated step's field as
+ * `d.<group>.*.<key>` if any item lacks it, and no accounts at all.
+ */
+export function blankAnswers(config: CrmConfig, c: Record<string, unknown> & { details?: Details | null }): Set<string> {
+  const out = new Set<string>();
+  const empty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
+  for (const name of ['first_name', 'last_name', 'phone', 'address_line_1', 'town', 'postcode', 'country', 'gender', 'date_of_birth',
+    'instagram_followers', 'tiktok_followers', 'youtube_followers']) {
+    if (empty(c[name])) out.add(name);
+  }
+  if (empty(c.instagram_url) && empty(c.tiktok_url) && empty(c.youtube_url)) out.add(NO_ACCOUNTS);
+  for (const step of config.steps) {
+    if (step.repeat) {
+      const items = itemsOf(c.details, step.repeat);
+      for (const f of step.fields) if (items.length === 0 || items.some((item) => empty(item[f.key]))) out.add(anyItemName(step.repeat.key, f.key));
+    } else {
+      for (const f of step.fields) if (empty(c.details?.[f.key])) out.add(detailName(f.key));
+    }
+  }
+  return out;
+}

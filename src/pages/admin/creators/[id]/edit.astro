@@ -1,0 +1,121 @@
+---
+/**
+ * The team's full edit of a creator: the creator's own profile form, every
+ * question including their dogs, opened from "Edit details" on their page.
+ * Gifting can be switched either way; turn it on only when the creator has
+ * asked. Answers they never gave may stay blank. The email (their login),
+ * status and notes are changed elsewhere.
+ */
+import AdminLayout from '../../../../layouts/AdminLayout.astro';
+import { crm } from '../../../../agency/crm';
+import { isAdmin } from '../../../../system/crm/supabase';
+import { adminUpdateProfile, getCreator } from '../../../../system/crm/server';
+import { buildSchemas, fieldAnchor, fieldLabel, formToInput, recordToValues, type FieldErrors } from '../../../../system/crm/validation';
+import { fullName } from '../../../../system/crm/format';
+import Button from '../../../../system/components/global/Button.astro';
+import CreatorFields from '../../../../system/components/crm/CreatorFields.astro';
+
+export const prerender = false;
+
+const { id } = Astro.params;
+const { supabase } = Astro.locals.session!;
+if (!(await isAdmin(supabase))) return Astro.redirect('/admin/login/?error=forbidden', 303);
+if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return new Response(null, { status: 404 });
+
+const c = await getCreator(supabase, id);
+if (!c) return new Response(null, { status: 404 });
+
+let values = recordToValues(c as unknown as Record<string, unknown>);
+let errors: FieldErrors = {};
+let message: string | undefined;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const result = await adminUpdateProfile(supabase, c, form, crm);
+  if (result.ok) return Astro.redirect(`/admin/creators/${id}/?edited=1`, 303);
+  values = formToInput(form, crm) as Record<string, string | string[]>;
+  errors = result.fieldErrors ?? {};
+  message = result.message;
+  Astro.response.status = 422;
+}
+
+const problems = Object.keys(errors).map((name) => ({ name, href: `#${fieldAnchor(name)}`, label: fieldLabel(crm, name, values), message: errors[name] }));
+const name = fullName(c) || c.email;
+const back = `/admin/creators/${id}/`;
+
+// The team's headings where a step speaks to the creator ("Their content").
+const teamTitles = new Map(crm.steps.map((s) => [s.id, s.teamTitle ?? s.title]));
+const sections = buildSchemas(crm).steps.map(({ id: stepId, title }) => ({
+  id: stepId,
+  title: stepId === 'account' ? 'Name' : stepId === 'about' ? 'Contact and address' : stepId === 'socials' ? 'Socials, rate and gifting' : teamTitles.get(stepId) ?? title,
+}));
+---
+
+<AdminLayout title={`Edit ${name}`}>
+  <a href={back} class="type-eyebrow link-underline">Back to {name}</a>
+
+  <div class="mt-8 flex flex-col gap-3">
+    <h1 class="type-display-l">Edit details</h1>
+    <p class="type-caption muted">
+      {name}, {c.email}. The email is their login: to change it, ask them to email you. Status and notes are on
+      <a href={back} class="link-underline">their page</a>.
+    </p>
+  </div>
+
+  <div class="mt-12 grid gap-14 xl:grid-cols-[minmax(0,1fr)_18rem] xl:gap-20">
+    <form method="post" novalidate class="flex max-w-[46rem] flex-col">
+      {(message || problems.length > 0) && (
+        <div class="form-alert mb-10 flex flex-col gap-3" role="alert" data-problems={problems.length ? 'jump' : undefined}>
+          <p>{problems.length ? `Not saved yet: ${problems.length === 1 ? 'one answer needs' : `${problems.length} answers need`} another look.` : message}</p>
+          {problems.length > 0 && (
+            <ul class="flex flex-col gap-1.5">
+              {problems.map((p) => (
+                <li><a href={p.href} class="underline decoration-2 underline-offset-4">{p.label}</a><span class="font-normal">: {p.message}</span></li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {sections.map((section, i) => (
+        <section id={section.id} class:list={['flex flex-col gap-8', i > 0 && 'mt-16 border-t border-[var(--hairline-strong)] pt-10']}>
+          <h2 class="type-heading">{section.title}</h2>
+          {section.id === 'socials' && (
+            <p class="form-hint -mt-4">Gifting is the creator's consent to share their details with brands: only turn it on if they've asked to join.</p>
+          )}
+          <CreatorFields step={section.id} config={crm} values={values} errors={errors} mode="profile" />
+        </section>
+      ))}
+
+      <div class="sticky bottom-0 mt-14 flex items-center gap-6 border-t border-[var(--hairline)] bg-[var(--ground)] py-5">
+        <Button type="submit" size="large">Save details</Button>
+        <a href={back} class="type-caption link-underline">Cancel</a>
+      </div>
+    </form>
+
+    <aside class="hidden xl:sticky xl:top-10 xl:block xl:self-start">
+      <nav class="flex flex-col gap-3 border-t border-[var(--hairline-strong)] pt-5" aria-label="Sections">
+        {sections.map((section) => (
+          <a href={`#${section.id}`} class="type-caption link-underline self-start">{section.title}</a>
+        ))}
+      </nav>
+      <p class="form-hint mt-6">Answers they never gave can stay blank. Anything you fill in is checked as on their own profile.</p>
+    </aside>
+  </div>
+</AdminLayout>
+
+<script>
+  // After a refused save, go to the first answer that needs fixing.
+  if (document.querySelector('[data-problems="jump"]')) {
+    const jump = () => {
+      const first = document.querySelector<HTMLElement>('[aria-invalid="true"]');
+      const wrap = first?.closest<HTMLElement>('[data-field]');
+      if (!first || !wrap) return;
+      wrap.scrollIntoView({ block: 'start', behavior: 'instant' });
+      (first.matches('fieldset') ? first.querySelector<HTMLElement>('input') : first)?.focus({ preventScroll: true });
+    };
+    const later = () => setTimeout(jump, 0);
+    if (document.readyState === 'complete') later();
+    else window.addEventListener('load', later, { once: true });
+  }
+</script>

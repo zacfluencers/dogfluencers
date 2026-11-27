@@ -5,7 +5,8 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import type { Creator, CrmConfig } from './types';
 import { mayEmail, serviceClient } from './supabase';
-import { buildSchemas, fieldErrorsFrom, formToInput, toRecord, type FieldErrors } from './validation';
+import { blankAnswers, buildSchemas, fieldErrorsFrom, formToInput, itemsOf, toRecord, type FieldErrors } from './validation';
+import type { DetailItem, Details } from './types';
 
 export const HONEYPOT = 'company_website';
 
@@ -212,4 +213,45 @@ export async function getCreator(supabase: SupabaseClient, id: string): Promise<
   const { data, error } = await supabase.rpc('admin_get_creator', { p_id: id });
   if (error) return null;
   return ((data ?? []) as Creator[])[0] ?? null;
+}
+
+/**
+ * The team's full edit of a creator, from their CRM page: every answer the
+ * creator's own profile holds, gifting included (the team turns it on only
+ * when the creator has asked). Answers the creator left blank may stay blank,
+ * so the team never has to invent one. Dog details the team didn't change
+ * keep their "estimated" mark, so the creator is still asked to check them.
+ * The email, status and notes are left alone.
+ */
+export async function adminUpdateProfile(
+  supabase: SupabaseClient,
+  stored: Creator,
+  form: FormData,
+  config: CrmConfig,
+): Promise<{ ok: true } | { ok: false; message: string; fieldErrors?: FieldErrors }> {
+  const optional = blankAnswers(config, stored as unknown as Record<string, unknown> & { details?: Details });
+  const parsed = buildSchemas(config, { optional }).profile.safeParse(formToInput(form, config));
+  if (!parsed.success) {
+    return { ok: false, message: 'Some details need another look.', fieldErrors: fieldErrorsFrom(parsed.error) };
+  }
+  const record = toRecord(parsed.data as Record<string, unknown>);
+  for (const step of config.steps) {
+    if (!step.repeat) continue;
+    const before = itemsOf(stored.details, step.repeat);
+    const after = record.details[step.repeat.key];
+    if (!Array.isArray(after)) continue;
+    (after as DetailItem[]).forEach((item, i) => {
+      const old = before[i];
+      const marks = old?._estimated;
+      if (!old || !Array.isArray(marks)) return;
+      const keep = marks.filter((key) => JSON.stringify(item[key]) === JSON.stringify(old[key]));
+      if (keep.length) item._estimated = keep;
+    });
+  }
+  const { data, error } = await supabase.rpc('admin_update_profile', { p_id: stored.id, p_profile: record });
+  if (error || !(data as unknown[] | null)?.length) {
+    console.error('admin profile update failed', error?.code, error?.message);
+    return { ok: false, message: error?.code === '42501' ? 'You don\'t have permission to do that.' : 'Couldn\'t save. Please try again.' };
+  }
+  return { ok: true };
 }

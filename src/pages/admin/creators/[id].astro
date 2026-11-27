@@ -59,6 +59,7 @@ if (Astro.request.method === 'POST') {
   Astro.response.status = 422;
 }
 saved = Astro.url.searchParams.has('saved');
+const edited = Astro.url.searchParams.has('edited');
 const welcomeSent = Astro.url.searchParams.get('welcome') === 'sent';
 const welcomeError = Astro.url.searchParams.get('welcome_error')?.slice(0, 200);
 
@@ -163,8 +164,10 @@ const name = fullName(c) || c.email;
   <div class="mt-8 flex flex-wrap items-center gap-5">
     <h1 class="type-display-l">{name}</h1>
     <Fragment set:html={statusChip(c.application_status)} />
+    <Button href={`/admin/creators/${c.id}/edit/`} variant="outline" class="sm:ml-auto">Edit details</Button>
   </div>
   <p class="type-caption muted mt-3">Joined {fmtDate(c.created_at)}. Last updated {fmtDate(c.updated_at)}.</p>
+  {edited && <p class="form-alert mt-6" role="status">Details saved.</p>}
 
   <div class="mt-12 grid gap-14 xl:grid-cols-[minmax(0,1fr)_24rem] xl:gap-20">
     <div class="flex flex-col">
