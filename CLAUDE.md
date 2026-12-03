@@ -227,9 +227,15 @@ right", and saving the profile confirms them (the key is dropped).
   question, dogs included, gifting either way). Answers the creator never gave may
   stay blank (`blankAnswers()` into `buildSchemas(config, { optional })`), so the
   team never has to invent one; anything filled in is checked as on the profile.
-  Unchanged dog details keep their `_estimated` mark. Email, status and notes are
-  left alone. Saves through `adminUpdateProfile` and `admin_update_profile()`
-  (admins only, only the keys sent).
+  Unchanged dog details keep their `_estimated` mark. Status and notes are left
+  alone. Saves through `adminUpdateProfile` and `admin_update_profile()` (admins
+  only, only the keys sent).
+- **Change email** (3 December 2026): its own box at the top of Edit details
+  (`adminChangeEmail`). Changes the record (`admin_update_email()`, refused if
+  another creator has it), then their login with the service role (put back if
+  that fails, so they never drift; a team login is never changed), renames their
+  Mailchimp contact (`renameMember`, or archives it so the sync re-adds the new
+  address with any opt-out kept), and emails both addresses (`emailChangedEmail`).
 - CRM emails share one layout and sender (`src/system/crm/emails.ts`) in the
   agency's `emailTheme`, and every send to a creator goes through `mayEmail`.
 - Dropdowns draw their own chevron with side padding (`.form-select`), because

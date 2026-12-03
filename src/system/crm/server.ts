@@ -5,7 +5,9 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import type { Creator, CrmConfig } from './types';
 import { mayEmail, serviceClient } from './supabase';
-import { blankAnswers, buildSchemas, fieldErrorsFrom, formToInput, itemsOf, toRecord, type FieldErrors } from './validation';
+import { blankAnswers, buildSchemas, emailSchema, fieldErrorsFrom, formToInput, itemsOf, toRecord, type FieldErrors } from './validation';
+import { renameMember, type MailchimpSettings } from './mailchimp';
+import { emailChangedEmail, sendEmail } from './emails';
 import type { DetailItem, Details } from './types';
 
 export const HONEYPOT = 'company_website';
@@ -254,4 +256,79 @@ export async function adminUpdateProfile(
     return { ok: false, message: error?.code === '42501' ? 'You don\'t have permission to do that.' : 'Couldn\'t save. Please try again.' };
   }
   return { ok: true };
+}
+
+export interface ChangeEmailOptions {
+  brand: string;
+  origin: string;
+  resendApiKey?: string;
+  /** Set when the Mailchimp sync is on, so the contact moves with them. */
+  mailchimp?: MailchimpSettings;
+}
+
+/**
+ * The team changes a creator's email, from their CRM page. In order: the
+ * creator's record (refused if another creator has that address), then their
+ * login if they have one, with the record put back if that fails, so the two
+ * never drift; then their Mailchimp contact; then a notice to both addresses.
+ * A team member's own login is never changed here.
+ */
+export async function adminChangeEmail(
+  supabase: SupabaseClient,
+  stored: Creator,
+  input: unknown,
+  config: CrmConfig,
+  options: ChangeEmailOptions,
+): Promise<{ ok: true; email: string; unchanged?: boolean } | { ok: false; message: string }> {
+  const parsed = emailSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0].message };
+  const email = parsed.data;
+  const old = String(stored.email).toLowerCase();
+  if (email === old) return { ok: true, email, unchanged: true };
+
+  const service = serviceClient();
+  if (stored.auth_user_id) {
+    const { data: admin } = await service.from('admins').select('user_id').eq('user_id', stored.auth_user_id).maybeSingle();
+    if (admin) return { ok: false, message: 'This creator\'s login is also a team login. Change it in Supabase instead.' };
+  }
+
+  const { error } = await supabase.rpc('admin_update_email', { p_id: stored.id, p_email: email });
+  if (error) {
+    if (error.code === '23505') return { ok: false, message: 'Another creator already uses that email.' };
+    console.error('admin email change failed', error.code, error.message);
+    return { ok: false, message: error.code === '42501' ? 'You don\'t have permission to do that.' : 'Couldn\'t change the email. Please try again.' };
+  }
+
+  if (stored.auth_user_id) {
+    const { error: authError } = await service.auth.admin.updateUserById(stored.auth_user_id, { email, email_confirm: true });
+    if (authError) {
+      // Put the record back, so the record and the login never disagree.
+      await supabase.rpc('admin_update_email', { p_id: stored.id, p_email: old });
+      console.error('login email change failed', authError.code, authError.message);
+      return {
+        ok: false,
+        message: authError.code === 'email_exists'
+          ? 'That email already has a login of its own, so it can\'t be moved onto this creator. Nothing was changed.'
+          : 'Couldn\'t change their login email, so nothing was changed. Please try again.',
+      };
+    }
+  }
+
+  if (options.mailchimp) await renameMember(options.mailchimp, old, email);
+
+  if (options.resendApiKey) {
+    const notice = emailChangedEmail(config, options.brand, options.origin, old, email, Boolean(stored.auth_user_id));
+    const to = [old, email].filter((address) => mayEmail(address));
+    if (to.length) {
+      try {
+        // Separately, so neither address sees the other in the To line.
+        for (const address of to) {
+          await sendEmail(options.resendApiKey, { from: config.digest.from, to: [address], replyTo: config.welcome?.replyTo ?? config.digest.to, ...notice });
+        }
+      } catch (sendError) {
+        console.error('email change notice failed', sendError);
+      }
+    }
+  }
+  return { ok: true, email };
 }

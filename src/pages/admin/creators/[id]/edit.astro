@@ -9,7 +9,9 @@
 import AdminLayout from '../../../../layouts/AdminLayout.astro';
 import { crm } from '../../../../agency/crm';
 import { isAdmin } from '../../../../system/crm/supabase';
-import { adminUpdateProfile, getCreator } from '../../../../system/crm/server';
+import { adminChangeEmail, adminUpdateProfile, getCreator } from '../../../../system/crm/server';
+import { agency } from '../../../../agency/config';
+import FormField from '../../../../system/components/crm/FormField.astro';
 import { buildSchemas, fieldAnchor, fieldLabel, formToInput, recordToValues, type FieldErrors } from '../../../../system/crm/validation';
 import { fullName } from '../../../../system/crm/format';
 import Button from '../../../../system/components/global/Button.astro';
@@ -29,13 +31,28 @@ let values = recordToValues(c as unknown as Record<string, unknown>);
 let errors: FieldErrors = {};
 let message: string | undefined;
 
+let emailError: string | undefined;
+let emailValue = c.email;
+
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
-  const result = await adminUpdateProfile(supabase, c, form, crm);
-  if (result.ok) return Astro.redirect(`/admin/creators/${id}/?edited=1`, 303);
-  values = formToInput(form, crm) as Record<string, string | string[]>;
-  errors = result.fieldErrors ?? {};
-  message = result.message;
+  if (form.get('intent') === 'email') {
+    // Its own form and button, so editing other details never changes it.
+    const env = (name: string) => (import.meta.env[name] as string | undefined) || process.env[name];
+    const apiKey = env('MAILCHIMP_API_KEY');
+    const audienceId = env('MAILCHIMP_AUDIENCE_ID');
+    const mailchimp = apiKey && audienceId && env('MAILCHIMP_SYNC_ENABLED') === 'true' ? { apiKey, audienceId, audienceTag: agency.name } : undefined;
+    emailValue = String(form.get('email') ?? '');
+    const changed = await adminChangeEmail(supabase, c, emailValue, crm, { brand: agency.name, origin: agency.site.url, resendApiKey: env('RESEND_API_KEY'), mailchimp });
+    if (changed.ok) return Astro.redirect(`/admin/creators/${id}/${changed.unchanged ? '' : '?email_changed=1'}`, 303);
+    emailError = changed.message;
+  } else {
+    const result = await adminUpdateProfile(supabase, c, form, crm);
+    if (result.ok) return Astro.redirect(`/admin/creators/${id}/?edited=1`, 303);
+    values = formToInput(form, crm) as Record<string, string | string[]>;
+    errors = result.fieldErrors ?? {};
+    message = result.message;
+  }
   Astro.response.status = 422;
 }
 
@@ -57,10 +74,25 @@ const sections = buildSchemas(crm).steps.map(({ id: stepId, title }) => ({
   <div class="mt-8 flex flex-col gap-3">
     <h1 class="type-display-l">Edit details</h1>
     <p class="type-caption muted">
-      {name}, {c.email}. The email is their login: to change it, ask them to email you. Status and notes are on
-      <a href={back} class="link-underline">their page</a>.
+      {name}. Status and notes are on <a href={back} class="link-underline">their page</a>.
     </p>
   </div>
+
+  <form method="post" novalidate class="mt-10 flex max-w-[46rem] flex-col gap-4 border-t border-[var(--hairline-strong)] pt-8" id="email">
+    <input type="hidden" name="intent" value="email" />
+    <h2 class="type-heading">Email</h2>
+    {emailError && <p class="form-alert" role="alert">{emailError}</p>}
+    <div class="flex flex-wrap items-end gap-4">
+      <FormField name="email" label="Email address" type="email" autocomplete="off" inputmode="email" value={emailValue} error={emailError ? ' ' : undefined} class="min-w-[18rem] flex-1" />
+      <Button type="submit" variant="outline">Change email</Button>
+    </div>
+    <p class="form-hint">
+      {c.auth_user_id
+        ? 'This is also their login: they\'ll log in with the new address, with the same password.'
+        : 'They haven\'t set up a login yet: they\'ll set one up with the new address.'}
+      {' '}Their Mailchimp contact moves with them, and we email both addresses to let them know.
+    </p>
+  </form>
 
   <div class="mt-12 grid gap-14 xl:grid-cols-[minmax(0,1fr)_18rem] xl:gap-20">
     <form method="post" novalidate class="flex max-w-[46rem] flex-col">

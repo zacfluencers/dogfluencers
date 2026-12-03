@@ -270,3 +270,29 @@ export async function audienceSummary(settings: MailchimpSettings, config: CrmCo
     clashingTags: existing.filter((t) => ours.has(t.name)).map((t) => `${t.name} (${t.member_count})`),
   };
 }
+
+/**
+ * Moves a creator's Mailchimp contact to a new email, when the team changes
+ * it in the CRM, so the next sync updates them rather than adding a second
+ * contact while the old address stays subscribed. Mailchimp refuses to
+ * rename some contacts (an unsubscribed one, or when the new address is
+ * already in the audience): then the old contact is archived, and the sync
+ * adds the new address with the CRM's opt-out carried over. Returns what
+ * happened, for the logs; never throws.
+ */
+export async function renameMember(settings: MailchimpSettings, oldEmail: string, newEmail: string): Promise<'renamed' | 'archived' | 'absent' | 'failed'> {
+  const api = client(settings);
+  try {
+    const id = hash(oldEmail);
+    const patch = await api(`/members/${id}`, { method: 'PATCH', body: { email_address: newEmail } });
+    if (patch.ok) return 'renamed';
+    if (patch.status === 404) return 'absent';
+    const archive = await api(`/members/${id}`, { method: 'DELETE' });
+    if (archive.ok || archive.status === 404) return 'archived';
+    console.error('mailchimp rename failed', patch.status, patch.data?.title, archive.status);
+    return 'failed';
+  } catch (error) {
+    console.error('mailchimp rename failed', error);
+    return 'failed';
+  }
+}

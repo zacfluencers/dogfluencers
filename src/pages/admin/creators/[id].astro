@@ -60,6 +60,7 @@ if (Astro.request.method === 'POST') {
 }
 saved = Astro.url.searchParams.has('saved');
 const edited = Astro.url.searchParams.has('edited');
+const emailChanged = Astro.url.searchParams.has('email_changed');
 const welcomeSent = Astro.url.searchParams.get('welcome') === 'sent';
 const welcomeError = Astro.url.searchParams.get('welcome_error')?.slice(0, 200);
 
@@ -168,6 +169,11 @@ const name = fullName(c) || c.email;
   </div>
   <p class="type-caption muted mt-3">Joined {fmtDate(c.created_at)}. Last updated {fmtDate(c.updated_at)}.</p>
   {edited && <p class="form-alert mt-6" role="status">Details saved.</p>}
+  {emailChanged && (
+    <p class="form-alert mt-6" role="status">
+      Email changed to {c.email}. {c.auth_user_id ? 'They now log in with it, using the same password.' : 'They\'ll set up their login with it.'} We've emailed both addresses to let them know.
+    </p>
+  )}
 
   <div class="mt-12 grid gap-14 xl:grid-cols-[minmax(0,1fr)_24rem] xl:gap-20">
     <div class="flex flex-col">

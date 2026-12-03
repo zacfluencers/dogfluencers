@@ -233,3 +233,35 @@ export async function sendShowcase(config: CrmConfig, brand: string, origin: str
     console.error('showcase email failed', error);
   }
 }
+
+/**
+ * Tells a creator the team changed the email on their profile, sent to both
+ * the old and the new address, so a mistyped address or a change they didn't
+ * ask for is noticed rather than leaving them unable to log in.
+ */
+export function emailChangedEmail(config: CrmConfig, brand: string, origin: string, oldEmail: string, newEmail: string, hasLogin: boolean) {
+  const t = config.emailTheme;
+  const p = (text: string, top = 16) => `<p style="margin:${top}px 0 0;font-size:16px;line-height:1.65;color:${t.ink}">${text}</p>`;
+  const login = `${origin}/creator/login/`;
+  const claim = `${origin}/creator/claim/`;
+  const next = hasLogin
+    ? `From now on, log in with <strong>${esc(newEmail)}</strong>. Your password hasn't changed.`
+    : `When you set up your login, use <strong>${esc(newEmail)}</strong>.`;
+  const html = emailLayout(
+    t,
+    brand,
+    `${emailHeading(t, 'Your email has been updated')}
+    ${p(`Our team has changed the email on your ${esc(brand)} profile from <strong>${esc(oldEmail)}</strong> to <strong>${esc(newEmail)}</strong>.`, 0)}
+    ${p(next)}
+    ${emailButton(t, hasLogin ? login : claim, hasLogin ? 'Log in' : 'Set up your login')}
+    ${p('Didn\'t ask for this, or is the new address wrong? Just reply to this email and we\'ll put it right.', 28)}`,
+  );
+  const text = [
+    'Your email has been updated',
+    `Our team has changed the email on your ${brand} profile from ${oldEmail} to ${newEmail}.`,
+    hasLogin ? `From now on, log in with ${newEmail}. Your password hasn't changed.` : `When you set up your login, use ${newEmail}.`,
+    `${hasLogin ? 'Log in' : 'Set up your login'}: ${hasLogin ? login : claim}`,
+    'Didn\'t ask for this, or is the new address wrong? Just reply to this email and we\'ll put it right.',
+  ].join('\n\n');
+  return { subject: `Your ${brand} email has been updated`, html, text };
+}
