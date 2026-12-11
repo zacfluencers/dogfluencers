@@ -296,3 +296,24 @@ export async function renameMember(settings: MailchimpSettings, oldEmail: string
     return 'failed';
   }
 }
+
+/**
+ * A creator removed from the CRM comes off this agency's mailing list: their
+ * contact loses the agency's tag. The audience is shared with the group's
+ * other agencies, so the contact itself stays. Never throws: returns whether
+ * it worked (someone not in the audience counts).
+ */
+export async function untagMember(settings: MailchimpSettings, email: string): Promise<boolean> {
+  if (!settings.audienceTag) return true;
+  try {
+    const res = await client(settings)(`/members/${hash(email)}/tags`, {
+      method: 'POST',
+      body: { tags: [{ name: settings.audienceTag, status: 'inactive' }] },
+    });
+    if (res.ok || res.status === 404) return true;
+    console.error('mailchimp untag failed', res.status, res.data?.title);
+  } catch (error) {
+    console.error('mailchimp untag failed', error);
+  }
+  return false;
+}

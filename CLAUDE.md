@@ -222,6 +222,12 @@ right", and saving the profile confirms them (the key is dropped).
   into Approved sends the showcase email if they qualify; the welcome email stays
   on the creator page. Saves through `/admin/creators/quick-edit/` and
   `admin_quick_update()` (admins only); the hourly Mailchimp sync picks it up.
+- **Remove a creator** (11 December 2026): quick edit has a Remove button that
+  asks once more, then deletes the creator for good (`admin/creators/remove.ts`,
+  `removeCreator` in `server.ts`, service role after an admin check): login,
+  record, and this agency's Mailchimp tag. The audience is shared with the
+  group, so the contact itself stays. A team login is never deleted. Re-running
+  the WordPress import would add a removed import back.
 - **Full edit** (27 November 2026): "Edit details" on a creator's CRM page opens
   `/admin/creators/[id]/edit/`, the team's version of the profile form (every
   question, dogs included, gifting either way). Answers the creator never gave may

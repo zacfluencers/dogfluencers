@@ -6,7 +6,7 @@ import type { SupabaseClient, User } from '@supabase/supabase-js';
 import type { Creator, CrmConfig } from './types';
 import { mayEmail, serviceClient } from './supabase';
 import { blankAnswers, buildSchemas, emailSchema, fieldErrorsFrom, formToInput, itemsOf, toRecord, type FieldErrors } from './validation';
-import { renameMember, type MailchimpSettings } from './mailchimp';
+import { renameMember, untagMember, type MailchimpSettings } from './mailchimp';
 import { emailChangedEmail, sendEmail } from './emails';
 import type { DetailItem, Details } from './types';
 
@@ -331,4 +331,49 @@ export async function adminChangeEmail(
     }
   }
   return { ok: true, email };
+}
+
+/**
+ * The team removes a creator for good: their login, then their record, then
+ * this agency's Mailchimp tag. The login goes first, so a failure part way
+ * leaves the creator in the list to try again, never a login with no profile.
+ * A team member's own login is never deleted. The caller has checked the
+ * visitor is on the team; reading the creator checks again in the database.
+ */
+export async function removeCreator(
+  supabase: SupabaseClient,
+  id: string,
+  mailchimp?: MailchimpSettings,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const failed = { ok: false as const, message: 'Couldn\'t remove them. Please try again.' };
+  const { data, error: readError } = await supabase.rpc('admin_get_creator', { p_id: id });
+  if (readError) {
+    console.error('creator removal failed', readError.code, readError.message);
+    return failed;
+  }
+  const creator = ((data ?? []) as Creator[])[0];
+  if (!creator) return { ok: false, message: 'Couldn\'t find this creator. Refresh the page: they may already be removed.' };
+
+  const service = serviceClient();
+  if (creator.auth_user_id) {
+    const { data: admin, error: adminError } = await service.from('admins').select('user_id').eq('user_id', creator.auth_user_id).maybeSingle();
+    if (adminError) {
+      console.error('creator removal failed', adminError.code, adminError.message);
+      return failed;
+    }
+    if (admin) return { ok: false, message: 'This creator\'s login is also a team login, so it can\'t be removed here.' };
+    const { error: authError } = await service.auth.admin.deleteUser(creator.auth_user_id);
+    if (authError && authError.status !== 404) {
+      console.error('creator login removal failed', authError.code, authError.message);
+      return failed;
+    }
+  }
+
+  const { error } = await service.from('creators').delete().eq('id', creator.id);
+  if (error) {
+    console.error('creator removal failed', error.code, error.message);
+    return failed;
+  }
+  if (mailchimp) await untagMember(mailchimp, creator.email);
+  return { ok: true };
 }

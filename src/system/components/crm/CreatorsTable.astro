@@ -476,6 +476,33 @@ const selects: { name: string; label: string; all: string; options: { value: str
     text-decoration: underline;
     text-underline-offset: 0.25em;
   }
+  .crm-grid :global(.crm-qe-actions[hidden]),
+  .crm-grid :global(.crm-qe-confirm[hidden]) {
+    display: none;
+  }
+  .crm-grid :global(.crm-qe-remove) {
+    color: var(--danger, #b42318);
+  }
+  .crm-grid :global(.crm-qe-confirm) {
+    width: 13rem;
+    margin-top: 0.5rem;
+    white-space: normal;
+  }
+  .crm-grid :global(.crm-qe-confirm p) {
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--ink);
+  }
+  .crm-grid :global(.crm-qe-confirm button) {
+    white-space: nowrap;
+  }
+  .crm-grid :global(.crm-qe-danger),
+  .crm-grid :global(.crm-qe-danger:hover) {
+    background: var(--danger, #b42318);
+    color: #fff;
+  }
   .crm-empty {
     display: flex;
     flex-direction: column;
@@ -630,7 +657,7 @@ const selects: { name: string; label: string; all: string; options: { value: str
       tr.querySelector('[data-quick-edit]')?.remove();
       tr.querySelector('.crm-name-cell')?.insertAdjacentHTML(
         'afterend',
-        `<div class="crm-qe-actions"><button type="button" class="crm-qe-save" data-qe-save>Save</button><button type="button" class="crm-qe-cancel" data-qe-cancel>Cancel</button></div><p class="crm-qe-message" aria-live="polite" data-qe-message></p>`,
+        `<div class="crm-qe-actions"><button type="button" class="crm-qe-save" data-qe-save>Save</button><button type="button" class="crm-qe-cancel" data-qe-cancel>Cancel</button><button type="button" class="crm-qe-cancel crm-qe-remove" data-qe-remove>Remove</button></div><div class="crm-qe-confirm" data-qe-confirm hidden><p>Remove for good? This deletes their profile and login, and can't be undone.</p><div class="crm-qe-actions"><button type="button" class="crm-qe-save crm-qe-danger" data-qe-remove-yes>Yes, remove</button><button type="button" class="crm-qe-cancel" data-qe-remove-no>Keep</button></div></div><p class="crm-qe-message" aria-live="polite" data-qe-message></p>`,
       );
       tr.querySelector<HTMLInputElement>('.crm-qe-input')?.focus();
     };
@@ -683,9 +710,64 @@ const selects: { name: string; label: string; all: string; options: { value: str
         }
       }
     };
+    // Remove: a second click to confirm, then the creator is gone for good.
+    const removing = (tr: HTMLElement) => tr.querySelector<HTMLElement>('[data-qe-confirm]')?.hidden === false;
+    const askRemove = (tr: HTMLElement, ask: boolean) => {
+      const confirm = tr.querySelector<HTMLElement>('[data-qe-confirm]');
+      const actions = tr.querySelector<HTMLElement>('.crm-qe-actions');
+      const message = tr.querySelector<HTMLElement>('[data-qe-message]');
+      // Nothing to toggle while a save or a removal is on its way.
+      if (!confirm || !actions || tr.querySelector('.crm-qe-save:disabled')) return;
+      confirm.hidden = !ask;
+      actions.hidden = ask;
+      if (message) message.textContent = '';
+      tr.querySelector<HTMLElement>(ask ? '[data-qe-remove-no]' : '[data-qe-remove]')?.focus();
+    };
+    const removeCreator = async (tr: HTMLElement) => {
+      const button = tr.querySelector<HTMLButtonElement>('[data-qe-remove-yes]');
+      const keep = tr.querySelector<HTMLButtonElement>('[data-qe-remove-no]');
+      const message = tr.querySelector<HTMLElement>('[data-qe-message]');
+      const id = tr.dataset.id;
+      if (!button || !keep || button.disabled) return;
+      button.disabled = keep.disabled = true;
+      button.textContent = 'Removing…';
+      if (message) message.textContent = '';
+      try {
+        const res = await fetch('/admin/creators/remove/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id }),
+        });
+        const data = (await res.json().catch(() => null)) as { ok: boolean; message?: string } | null;
+        if (data?.ok) {
+          const i = rows.findIndex((r) => r.id === id);
+          if (i >= 0) rows.splice(i, 1);
+          chips.forEach((chip) => {
+            const n = chip.querySelector('.muted');
+            if (n) n.textContent = String(chip.dataset.status ? rows.filter((r) => r.application_status === chip.dataset.status).length : rows.length);
+          });
+          render();
+          return;
+        }
+        if (message) message.textContent = data?.message ?? 'Your login may have ended. Refresh the page and log in again.';
+      } catch {
+        if (message) message.textContent = 'Something went wrong. Check your connection and try again.';
+      } finally {
+        if (button.isConnected) {
+          button.disabled = keep.disabled = false;
+          button.textContent = 'Yes, remove';
+        }
+      }
+    };
     tbody?.addEventListener('keydown', (e) => {
       const tr = (e.target as HTMLElement).closest<HTMLElement>('tr[data-editing]');
       if (!tr) return;
+      // Deciding whether to remove them: Escape backs out, Enter never saves.
+      if (removing(tr)) {
+        if (e.key === 'Escape') askRemove(tr, false);
+        if (e.key === 'Enter' && !(e.target as HTMLElement).matches('button')) e.preventDefault();
+        return;
+      }
       if (e.key === 'Escape') closeEdit(tr);
       if (e.key === 'Enter' && (e.target as HTMLElement).matches('input, select')) {
         e.preventDefault();
@@ -702,6 +784,9 @@ const selects: { name: string; label: string; all: string; options: { value: str
       if (target.closest('[data-quick-edit]')) return openEdit(tr);
       if (target.closest('[data-qe-save]')) return void saveEdit(tr);
       if (target.closest('[data-qe-cancel]')) return closeEdit(tr);
+      if (target.closest('[data-qe-remove]')) return askRemove(tr, true);
+      if (target.closest('[data-qe-remove-no]')) return askRemove(tr, false);
+      if (target.closest('[data-qe-remove-yes]')) return void removeCreator(tr);
       if (target.closest('a') || tr.hasAttribute('data-editing')) return;
       if (tr.dataset.href) location.href = tr.dataset.href;
     });
